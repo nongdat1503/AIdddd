@@ -1,4 +1,4 @@
-const DEFAULT_API_KEY = "AQ.Ab8RN6Kb68EcmPMDm2eAFTodW_u5E1q8EzXmj-96IerIq4i9nw"; // Dán API key của bạn vào đây
+const DEFAULT_API_KEY = "AQ.Ab8RN6Je7_dDbK0z1wdyB2otGTRYAund7a9my2o87esGOtB80Q"; // Dán API key của bạn vào đây
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 async function getConfig() {
