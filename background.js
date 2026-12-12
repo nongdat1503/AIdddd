@@ -1,8 +1,8 @@
 const GEMINI_API_KEYS = [
-    "AQ.Ab8RN6LoC9-xKSuduex9VTRvZi0SqBzQgZSYaVji1HjChdQTyA",
-    "AQ.Ab8RN6Je7_dDbK0z1wdyB2otGTRYAund7a9my2o87esGOtB80Q",
-    "AQ.Ab8RN6Kx291T4nCF5h8R-ue0VnYW8uk8tDA7pyTUZVQVeu0ALw",
-    "AQ.Ab8RN6KLMbAvLAekO7MUXE-Y3ppREy81xHAntfIDgf3T22-riQ"
+    "AQ.Ab8RN6Is289YtKH1gYdXZbly1Xhw9aiT-dhjaaU5YuqBuNF_xw",
+    "AQ.Ab8RN6Jgo7Zu36v8xHxA3U26y4F5a01IauaCe6AsGqfuLyy6sg",
+    "AQ.Ab8RN6LB7ZpuOkEcjR7qGRRVNnxXvyMFDcz4y0YASerDrnOyzQ",
+    "AQ.Ab8RN6IdqtW7NcVCBKDIyEsFJmTzbH9sgFeGMIi13-9f9632ag"
 ].map(k => String(k || "").trim()).filter(k => k && !k.startsWith("YOUR_GEMINI_KEY_"));
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
