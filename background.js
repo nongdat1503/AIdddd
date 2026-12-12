@@ -1,12 +1,16 @@
-const DEFAULT_API_KEY = "AQ.Ab8RN6Je7_dDbK0z1wdyB2otGTRYAund7a9my2o87esGOtB80Q"; // Dán API key của bạn vào đây
-const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const GEMINI_API_KEYS = [
+    "AQ.Ab8RN6LoC9-xKSuduex9VTRvZi0SqBzQgZSYaVji1HjChdQTyA",
+    "AQ.Ab8RN6Je7_dDbK0z1wdyB2otGTRYAund7a9my2o87esGOtB80Q",
+    "AQ.Ab8RN6Kx291T4nCF5h8R-ue0VnYW8uk8tDA7pyTUZVQVeu0ALw",
+    "AQ.Ab8RN6KLMbAvLAekO7MUXE-Y3ppREy81xHAntfIDgf3T22-riQ"
+].map(k => String(k || "").trim()).filter(k => k && !k.startsWith("YOUR_GEMINI_KEY_"));
 
-async function getConfig() {
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+let rrIndex = 0;
+
+async function getModel() {
     const data = await chrome.storage.local.get(["geminiModel"]);
-    return {
-        apiKey: DEFAULT_API_KEY.trim(),
-        model: (data.geminiModel || DEFAULT_MODEL).trim() || DEFAULT_MODEL
-    };
+    return (data.geminiModel || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
 }
 
 function collectTexts(node, out = []) {
@@ -22,10 +26,8 @@ function collectTexts(node, out = []) {
     if (typeof node === "object") {
         const t = String(node.type || "").toLowerCase();
         if (t === "thought" || t === "reasoning") return out;
-
         if (typeof node.text === "string" && node.text.trim()) out.push(node.text.trim());
         if (typeof node.output_text === "string" && node.output_text.trim()) out.push(node.output_text.trim());
-
         for (const key of ["outputs", "output", "content", "parts", "candidates", "message"]) {
             if (node[key] !== undefined) collectTexts(node[key], out);
         }
@@ -38,7 +40,6 @@ function extractAnswerAnyShape(json) {
     if (typeof json.output_text === "string" && json.output_text.trim()) {
         return json.output_text.trim();
     }
-
     const candidates = Array.isArray(json.candidates) ? json.candidates : [];
     for (const cand of candidates) {
         const parts = cand?.content?.parts;
@@ -51,40 +52,26 @@ function extractAnswerAnyShape(json) {
             if (txt) return txt;
         }
     }
-
-    const collected = collectTexts(json);
-    const unique = [...new Set(collected)];
-    return unique.join("\n").trim();
+    return [...new Set(collectTexts(json))].join("\n").trim();
 }
 
-async function callInteractionsApi(apiKey, model, prompt) {
-    const endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions";
-    const res = await fetch(endpoint, {
+async function callSingleGeminiKey(apiKey, model, prompt) {
+    const interRes = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
             "x-goog-api-key": apiKey
         },
-        body: JSON.stringify({
-            model,
-            input: prompt,
-            store: false
-        })
+        body: JSON.stringify({ model, input: prompt, store: false })
     });
-
-    const json = await res.json().catch(() => ({}));
-    console.log("[ExamHelper] Interactions raw response:", json);
-
-    if (!res.ok) {
-        const msg = json?.error?.message || `HTTP ${res.status}`;
-        throw new Error(msg);
+    const interJson = await interRes.json().catch(() => ({}));
+    if (interRes.ok) {
+        const txt = extractAnswerAnyShape(interJson);
+        if (txt) return txt;
     }
-    return extractAnswerAnyShape(json);
-}
 
-async function callGenerateContentApi(apiKey, model, prompt) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const res = await fetch(endpoint, {
+    const genUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const genRes = await fetch(genUrl, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
@@ -95,45 +82,40 @@ async function callGenerateContentApi(apiKey, model, prompt) {
             generationConfig: { temperature: 0.2 }
         })
     });
-
-    const json = await res.json().catch(() => ({}));
-    console.log("[ExamHelper] generateContent raw response:", json);
-
-    if (!res.ok) {
-        const msg = json?.error?.message || `HTTP ${res.status}`;
-        throw new Error(msg);
+    const genJson = await genRes.json().catch(() => ({}));
+    if (!genRes.ok) {
+        throw new Error(genJson?.error?.message || interJson?.error?.message || `HTTP ${genRes.status}`);
     }
-    return extractAnswerAnyShape(json);
+    const genTxt = extractAnswerAnyShape(genJson);
+    if (!genTxt) throw new Error("Gemini không trả về nội dung văn bản.");
+    return genTxt;
 }
 
 async function askGemini(question) {
-    const { apiKey, model } = await getConfig();
-    if (!apiKey) {
-        throw new Error("Chưa cấu hình DEFAULT_API_KEY trong background.js.");
+    if (!GEMINI_API_KEYS.length) {
+        throw new Error("Chưa cấu hình GEMINI_API_KEYS hợp lệ trong background.js.");
     }
-
+    const model = await getModel();
     const prompt = [
         "Bạn là trợ lý trả lời câu hỏi trắc nghiệm và lập trình/tin học/lý thuyết.",
         "Hãy trả lời ngắn gọn, chính xác, đi thẳng vào đáp án đúng; nếu cần giải thích thì chỉ 1-2 câu ngắn.",
         "Câu hỏi:\n" + question
     ].join("\n\n");
 
-    let answer = "";
-    try {
-        answer = await callInteractionsApi(apiKey, model, prompt);
-    } catch (err) {
-        console.warn("[ExamHelper] Interactions failed, trying generateContent:", err.message);
-    }
+    const total = GEMINI_API_KEYS.length;
+    const startIdx = rrIndex % total;
+    rrIndex = (rrIndex + 1) % total;
 
-    if (!answer) {
-        answer = await callGenerateContentApi(apiKey, model, prompt);
+    const errors = [];
+    for (let offset = 0; offset < total; offset++) {
+        const idx = (startIdx + offset) % total;
+        try {
+            return await callSingleGeminiKey(GEMINI_API_KEYS[idx], model, prompt);
+        } catch (err) {
+            errors.push(`Key #${idx + 1}: ${err.message}`);
+        }
     }
-
-    if (!answer) {
-        throw new Error("Cả Interactions API và generateContent đều không trả về văn bản.");
-    }
-
-    return answer;
+    throw new Error(errors.join(" | "));
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
